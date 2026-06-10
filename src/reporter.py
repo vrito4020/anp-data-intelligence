@@ -176,4 +176,4 @@ def run_dashboard():
     print("      -> Acessar Painel: http://127.0.0.1:8050")
     
     # Inicia o servidor web interno com debugger desligado para não estourar threads na arquitetura background
-    app.run(debug=False, port=8050, host='127.0.0.1')
+    app.run(debug=False, port=8050, host='0.0.0.0')
