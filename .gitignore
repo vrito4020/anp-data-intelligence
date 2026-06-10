@@ -1,1 +1,9 @@
 /Site para os dados.txt
+__pycache__/
+*.pyc
+*.log
+logs/
+input_data/
+processed_data/
+.env
+.env.*
