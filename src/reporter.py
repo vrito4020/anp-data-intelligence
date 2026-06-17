@@ -1,3 +1,4 @@
+from requests import structures
 import dash
 from dash import dcc, html
 from dash.dependencies import Input, Output
@@ -41,9 +42,11 @@ def get_data():
 initial_df = get_data()
 produtos_disponiveis = [{'label': 'Visão Consolidada (Todos os Produtos)', 'value': 'TOTAL'}]
 regioes = [{'label': 'Regiões', 'value': 'TOTAL'}]
+ano = [{'label':'Ano', 'value':'TOTAL'}]
 if not initial_df.empty:
     produtos_disponiveis += [{'label': prod, 'value': prod} for prod in sorted(initial_df['PRODUTO'].unique())]
     regioes += [{'label': reg, 'value': reg} for reg in sorted(initial_df['GRANDE REGIÃO'].unique())]
+    ano += [{'label': ano, 'value': ano} for ano in sorted(initial_df['ANO'].unique())]
 
 # Definição Estrutural da Interface (Frontend Architecture)
 app.layout = html.Div([
@@ -61,8 +64,20 @@ app.layout = html.Div([
             options=regioes,
             value='TOTAL',
             clearable=False,
-            style={'width': '350px', 'marginLeft': '10px'}
-        )
+            style={'width': '350px', 'marginLeft': '10px'},
+            multi=True,
+            closeOnSelect=False
+        ),
+        html.Label("Ano:", style={'fontWeight': 'bold', 'marginLeft': '20px'}),
+        dcc.Dropdown(
+            id='ano-dropdown',
+            options=ano,
+            value='TOTAL',
+            clearable=False,
+            style={'width': '350px'},
+            multi=True,
+            closeOnSelect=False
+        )    
     ], style={'display': 'flex', 'alignItems': 'center', 'padding': '10px', 'backgroundColor': '#fff', 'borderRadius': '5px', 'boxShadow': '0 2px 4px rgba(0,0,0,0.1)', 'marginBottom': '10px'}),
     # Módulo Analítico Principal: Tendência e Sazonalidade
     html.Div([
@@ -114,11 +129,12 @@ app.layout = html.Div([
      Output('vendas-uf-chart', 'figure'),
      Output('last-update-text', 'children')],
     [Input('produto-dropdown', 'value'),
-    Input('regiao-dropdown', 'value'), 
-     Input('agrupamento-radio', 'value'),
-     Input('auto-refresh-interval', 'n_intervals')]
+    Input('regiao-dropdown', 'value'),
+    Input('ano-dropdown','value'),
+    Input('agrupamento-radio', 'value'),
+    Input('auto-refresh-interval', 'n_intervals')]
 )
-def update_dashboard(produto_selecionado,regiao_selecionada, agrupamento, n):
+def update_dashboard(produto_selecionado,regiao_selecionada,ano_selecionado, agrupamento, n):
     """
     Processo de Callback Interativo (Reatividade Web).
     Essa função atua como um controller, filtrando a base analítica consolidada em 
@@ -139,6 +155,9 @@ def update_dashboard(produto_selecionado,regiao_selecionada, agrupamento, n):
             
         if  regiao_selecionada != 'TOTAL':
             df_evolucao = df_evolucao[df_evolucao['GRANDE REGIÃO'] == regiao_selecionada]
+
+        if  ano_selecionado != 'TOTAL':
+            df_evolucao = df_evolucao[df_evolucao['ANO'] == ano_selecionado]
 
         if agrupamento == 'ANO':
             vendas_evol = df_evolucao.groupby('ANO')['VENDAS'].sum().reset_index()
