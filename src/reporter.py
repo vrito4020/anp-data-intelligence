@@ -40,8 +40,10 @@ def get_data():
 # Recuperação preliminar dos dados processados para alimentar as opções dos filtros da UI
 initial_df = get_data()
 produtos_disponiveis = [{'label': 'Visão Consolidada (Todos os Produtos)', 'value': 'TOTAL'}]
+regioes = [{'label': 'Regiões', 'value': 'TOTAL'}]
 if not initial_df.empty:
     produtos_disponiveis += [{'label': prod, 'value': prod} for prod in sorted(initial_df['PRODUTO'].unique())]
+    regioes += [{'label': reg, 'value': reg} for reg in sorted(initial_df['GRANDE REGIÃO'].unique())]
 
 # Definição Estrutural da Interface (Frontend Architecture)
 app.layout = html.Div([
@@ -51,7 +53,17 @@ app.layout = html.Div([
            style={'textAlign': 'center', 'color': '#7f8c8d', 'fontFamily': 'Segoe UI, Arial'}),
     
     html.Div(id='last-update-text', style={'textAlign': 'center', 'marginBottom': '20px', 'fontWeight': 'bold', 'color': '#2980b9'}),
-    
+    # Filtro de Segmento Comercial (Região)
+    html.Div([
+        html.Label("Regiões:", style={'fontWeight': 'bold'}),
+        dcc.Dropdown(
+            id='regiao-dropdown',
+            options=regioes,
+            value='TOTAL',
+            clearable=False,
+            style={'width': '350px', 'marginLeft': '10px'}
+        )
+    ], style={'display': 'flex', 'alignItems': 'center', 'padding': '10px', 'backgroundColor': '#fff', 'borderRadius': '5px', 'boxShadow': '0 2px 4px rgba(0,0,0,0.1)', 'marginBottom': '10px'}),
     # Módulo Analítico Principal: Tendência e Sazonalidade
     html.Div([
         html.Div([
@@ -102,10 +114,11 @@ app.layout = html.Div([
      Output('vendas-uf-chart', 'figure'),
      Output('last-update-text', 'children')],
     [Input('produto-dropdown', 'value'),
+    Input('regiao-dropdown', 'value'), 
      Input('agrupamento-radio', 'value'),
      Input('auto-refresh-interval', 'n_intervals')]
 )
-def update_dashboard(produto_selecionado, agrupamento, n):
+def update_dashboard(produto_selecionado,regiao_selecionada, agrupamento, n):
     """
     Processo de Callback Interativo (Reatividade Web).
     Essa função atua como um controller, filtrando a base analítica consolidada em 
@@ -124,6 +137,9 @@ def update_dashboard(produto_selecionado, agrupamento, n):
         if produto_selecionado != 'TOTAL':
             df_evolucao = df_evolucao[df_evolucao['PRODUTO'] == produto_selecionado]
             
+        if  regiao_selecionada != 'TOTAL':
+            df_evolucao = df_evolucao[df_evolucao['GRANDE REGIÃO'] == regiao_selecionada]
+
         if agrupamento == 'ANO':
             vendas_evol = df_evolucao.groupby('ANO')['VENDAS'].sum().reset_index()
             fig1 = px.line(vendas_evol, x='ANO', y='VENDAS', 
