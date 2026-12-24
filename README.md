@@ -1,6 +1,6 @@
-<img alt="ANP — Data Pipeline Automation (1990–2026)" src="img/anp_banner.png"/>
+<img alt="ANP Data Intelligence (1990–2026)" src="img/anp_banner.png"/>
 
-# Data Pipeline Automation — Dados Abertos ANP (1990–2026)
+# ANP Data Intelligence — Dados Abertos ANP (1990–2026)
 
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Dash](https://img.shields.io/badge/Dash-Plotly-0284c7?logo=plotly&logoColor=white)](https://dash.plotly.com/)
@@ -105,7 +105,7 @@ Backtest nos **12 meses completos de `2025`** utilizando apenas `1990–2024` co
 ## 6.0. Estrutura do Repositório
 
 ```text
-data_pipeline_automation/
+anp-data-intelligence/
 ├── main.py                      # Orquestrador (carga inicial + schedule 14 dias + Dash)
 ├── src/
 │   ├── fetcher.py               # Extração HTTP da ANP com escrita atômica
