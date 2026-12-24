@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 from datetime import datetime
@@ -13,6 +14,7 @@ log = logging.getLogger("werkzeug")
 log.setLevel(logging.ERROR)
 
 PROCESSED_FILE = "processed_data/anp_vendas_master.csv"
+FORECAST_FILE = "forecasts/timesfm_forecast.json"
 
 MESES_MAP = {
     "JAN": "01", "FEV": "02", "MAR": "03", "ABR": "04",
@@ -286,7 +288,23 @@ def _initial_options() -> tuple[list[dict], list[dict], list[dict]]:
     return reg_opts, prod_opts, ano_opts
 
 
+def get_forecast_data() -> dict:
+    """Carrega o backtest e a projeção de 12 meses pré-computados pelo Google TimesFM 3.0."""
+    if not os.path.exists(FORECAST_FILE):
+        return {}
+    try:
+        with open(FORECAST_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
 _REG_OPTS, _PROD_OPTS, _ANO_OPTS = _initial_options()
+_FC_DATA = get_forecast_data()
+_FC_SERIES_OPTS = [
+    {"label": _fmt_label(item["series"]), "value": item["series"]}
+    for item in _FC_DATA.get("series", [])
+]
 
 app.layout = html.Div(
     style={"maxWidth": "1360px", "margin": "0 auto", "padding": "22px 24px 36px"},
@@ -435,6 +453,58 @@ app.layout = html.Div(
                                         ]),
                                     ],
                                 ),
+                            ],
+                        )
+                    ],
+                ),
+                dcc.Tab(
+                    label="🔮 Previsão (TimesFM 3.0)", value="forecast",
+                    className="anp-tab", selected_className="anp-tab--selected",
+                    children=[
+                        html.Div(
+                            style={"background": BG_CARD_ALT, "border": f"1px solid {BORDER}", "borderRadius": "0 12px 12px 12px", "padding": "16px"},
+                            children=[
+                                html.Div(
+                                    className="panel-card",
+                                    style={"marginBottom": "16px", "display": "flex", "justifyContent": "space-between", "alignItems": "center", "flexWrap": "wrap", "gap": "14px"},
+                                    children=[
+                                        html.Div([
+                                            html.Div("Google TimesFM 3.0 — Previsão Zero-Shot (sem treino específico)", style={"fontWeight": "700", "fontSize": "15px", "color": TEXT_MAIN}),
+                                            html.Div(
+                                                f"Modelo: {_FC_DATA.get('model', 'google/timesfm-3.0-pytorch')}  •  Gerado em {_FC_DATA.get('generated_at', '—')}  •  Faixa de confiança: p10–p90",
+                                                style={"fontSize": "12px", "color": TEXT_MUTED, "marginTop": "4px"},
+                                            ),
+                                        ]),
+                                        html.Div(
+                                            style={"minWidth": "260px"},
+                                            children=[
+                                                html.Label("Série / Combustível", className="filter-label"),
+                                                dcc.Dropdown(
+                                                    id="fc-series-dropdown",
+                                                    options=_FC_SERIES_OPTS,
+                                                    value=_FC_SERIES_OPTS[0]["value"] if _FC_SERIES_OPTS else None,
+                                                    clearable=False,
+                                                ),
+                                            ],
+                                        ),
+                                    ],
+                                ),
+                                html.Div(id="fc-kpi-row", style={"display": "flex", "flexWrap": "wrap", "gap": "14px", "marginBottom": "16px"}),
+                                html.Div(
+                                    style={"display": "grid", "gridTemplateColumns": "repeat(auto-fit, minmax(460px, 1fr))", "gap": "16px", "marginBottom": "16px"},
+                                    children=[
+                                        html.Div(className="panel-card", children=[
+                                            dcc.Graph(id="fc-future-chart", config={"displayModeBar": False}),
+                                        ]),
+                                        html.Div(className="panel-card", children=[
+                                            dcc.Graph(id="fc-backtest-chart", config={"displayModeBar": False}),
+                                        ]),
+                                    ],
+                                ),
+                                html.Div(className="panel-card", children=[
+                                    html.Div("Resumo do Backtest 2025 (12 meses — Histórico 1990–2024)", style={"fontSize": "13px", "fontWeight": "700", "color": TEXT_MAIN, "marginBottom": "10px"}),
+                                    html.Div(id="fc-summary-table"),
+                                ]),
                             ],
                         )
                     ],
@@ -732,6 +802,111 @@ def update_dashboard(regioes, produtos, anos, agrupamento, _n):
         reg_opts, prod_opts, ano_opts, status_info, kpis,
         fig1, fig2, fig3, fig4, fig_yoy, fig_otto, fig_hm, fig_top5, table,
     )
+
+
+@app.callback(
+    [
+        Output("fc-kpi-row", "children"),
+        Output("fc-future-chart", "figure"),
+        Output("fc-backtest-chart", "figure"),
+        Output("fc-summary-table", "children"),
+    ],
+    Input("fc-series-dropdown", "value"),
+)
+def update_forecast_tab(series_name):
+    data = get_forecast_data()
+    items = data.get("series", [])
+    if not items:
+        empty = _empty_fig("Nenhuma projeção TimesFM encontrada em forecasts/timesfm_forecast.json.")
+        return [], empty, empty, html.Div("Sem projeções disponíveis.", style={"color": TEXT_MUTED})
+
+    selected = next((it for it in items if it["series"] == series_name), items[0])
+    bt = selected["backtest_2025"]
+    fn = selected["forecast_next_12m"]
+    m_tfm = bt["timesfm_metrics"]
+    m_nv = bt["naive_metrics"]
+    delta = m_tfm["mape"] - m_nv["mape"]
+    delta_txt = f"{delta:+.2f} pp vs Seasonal Naive"
+    delta_color = EMERALD if delta <= 0 else AMBER
+
+    kpis = [
+        _kpi_card("MAPE TimesFM 3.0 (2025)", f"{m_tfm['mape']:.2f}%", delta_txt, delta_color),
+        _kpi_card("MAPE Seasonal Naive", f"{m_nv['mape']:.2f}%", "Baseline (mesmo mês de 2024)", TEXT_MUTED),
+        _kpi_card("Projeção 12 Meses", _format_vol(sum(fn["point"])), f"{fn['dates'][0][:7]} → {fn['dates'][-1][:7]}", CYAN),
+    ]
+
+    # Gráfico 1: Histórico recente (24m) + Projeção 12m + Faixa p10–p90
+    fig_fut = go.Figure()
+    fig_fut.add_trace(go.Scatter(
+        x=fn["hist_dates"], y=fn["hist_values"], mode="lines+markers",
+        name="Real (últimos 24m)", line=dict(color=CYAN, width=2.4), marker=dict(size=4),
+        hovertemplate="%{x}<br>Real: %{y:,.0f} m³<extra></extra>",
+    ))
+    conn_x = [fn["hist_dates"][-1]] + fn["dates"]
+    conn_y = [fn["hist_values"][-1]] + fn["point"]
+    fig_fut.add_trace(go.Scatter(
+        x=fn["dates"] + fn["dates"][::-1],
+        y=fn["p90"] + fn["p10"][::-1],
+        fill="toself", fillcolor="rgba(16, 185, 129, 0.18)", line=dict(color="rgba(0,0,0,0)"),
+        name="Intervalo p10–p90", hoverinfo="skip",
+    ))
+    fig_fut.add_trace(go.Scatter(
+        x=conn_x, y=conn_y, mode="lines+markers",
+        name="Previsão TimesFM 3.0", line=dict(color=EMERALD, width=2.6, dash="dash"), marker=dict(size=5),
+        hovertemplate="%{x}<br>Previsto: %{y:,.0f} m³<extra></extra>",
+    ))
+    _base_fig_layout(fig_fut, f"Projeção 12 Meses — {_fmt_label(selected['series'])} (p10–p90)", height=380)
+    fig_fut.update_layout(
+        yaxis_title="Volume (m³)",
+        margin=dict(l=52, r=24, t=48, b=72),
+        legend=dict(orientation="h", yanchor="top", y=-0.18, xanchor="center", x=0.5),
+    )
+
+    # Gráfico 2: Backtest 2025 (Real vs TimesFM vs Seasonal Naive)
+    fig_bt = go.Figure()
+    fig_bt.add_trace(go.Scatter(
+        x=bt["dates"], y=bt["actual"], mode="lines+markers",
+        name="Real 2025", line=dict(color=CYAN, width=2.6), marker=dict(size=6),
+        hovertemplate="%{x}<br>Real: %{y:,.0f} m³<extra></extra>",
+    ))
+    fig_bt.add_trace(go.Scatter(
+        x=bt["dates"], y=bt["timesfm"], mode="lines+markers",
+        name=f"TimesFM 3.0 ({m_tfm['mape']:.2f}%)", line=dict(color=EMERALD, width=2.4, dash="dash"), marker=dict(size=5),
+        hovertemplate="%{x}<br>TimesFM: %{y:,.0f} m³<extra></extra>",
+    ))
+    fig_bt.add_trace(go.Scatter(
+        x=bt["dates"], y=bt["naive"], mode="lines",
+        name=f"Seasonal Naive ({m_nv['mape']:.2f}%)", line=dict(color=AMBER, width=1.8, dash="dot"),
+        hovertemplate="%{x}<br>Naive: %{y:,.0f} m³<extra></extra>",
+    ))
+    _base_fig_layout(fig_bt, f"Backtest 2025 — {_fmt_label(selected['series'])}", height=380)
+    fig_bt.update_layout(
+        yaxis_title="Volume (m³)",
+        margin=dict(l=52, r=24, t=48, b=72),
+        legend=dict(orientation="h", yanchor="top", y=-0.18, xanchor="center", x=0.5),
+    )
+
+    # Tabela resumo de todas as séries
+    rows = []
+    for it in items:
+        mt = it["backtest_2025"]["timesfm_metrics"]["mape"]
+        mn = it["backtest_2025"]["naive_metrics"]["mape"]
+        d_pp = mt - mn
+        rows.append({
+            "Série": _fmt_label(it["series"]),
+            "Seasonal Naive (MAPE)": f"{mn:.2f}%",
+            "TimesFM 3.0 (MAPE)": f"{mt:.2f}%",
+            "Diferença": f"{d_pp:+.2f} pp",
+            "Vencedor": "TimesFM 3.0" if mt < mn else "Seasonal Naive",
+        })
+    tbl = dash_table.DataTable(
+        data=rows,
+        columns=[{"name": c, "id": c} for c in rows[0].keys()],
+        style_table={"overflowX": "auto"},
+        style_header={"backgroundColor": BG_CARD, "color": CYAN, "fontWeight": "700", "border": f"1px solid {BORDER}"},
+        style_cell={"backgroundColor": BG_CARD_ALT, "color": TEXT_MAIN, "border": f"1px solid {BORDER}", "padding": "9px 12px", "fontSize": "12px", "textAlign": "left"},
+    )
+    return kpis, fig_fut, fig_bt, tbl
 
 
 @app.callback(

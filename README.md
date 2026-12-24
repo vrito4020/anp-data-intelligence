@@ -29,10 +29,11 @@ flowchart LR
 - **Ingestão automatizada e resiliente (`src/fetcher.py`):** download periódico quinzenal com timeout defensivo, checagem de tamanho mínimo e **escrita atômica** (`.tmp` → `os.replace`) para nunca corromper a base servida pelo dashboard.
 - **ETL & Governança (`src/processor.py`):** tratamento de padrão brasileiro (`;`, `,`, `utf-8-sig`), validação de schema obrigatório (`ANO`, `MÊS`, `GRANDE REGIÃO`, `UNIDADE DA FEDERAÇÃO`, `PRODUTO`, `VENDAS`) e arquivamento automático do lote bruto.
 - **Logs em tempo real no Docker (`Dockerfile` + `main.py`):** `PYTHONUNBUFFERED=1` e timestamps explícitos com `flush=True` exibindo cada ciclo e a data da próxima atualização.
-- **Dashboard executivo em 3 abas (`src/reporter.py`):**
+- **Dashboard executivo em 4 abas (`src/reporter.py`):**
   1. **Visão Geral:** KPIs dinâmicos, evolução anual/mensal (destacando ano parcial em linha tracejada), market share horizontal por produto, distribuição regional em donut e ranking completo das **27 UFs**.
   2. **Análises Avançadas:** variação percentual **YoY** (anos completos), **disputa Ciclo Otto** (`Gasolina C` vs `Etanol Hidratado`), **heatmap de sazonalidade** (`Mês × Produto`, índice base 100) e evolução dos **Top 5 Estados**.
-  3. **Dados & Exportação:** tabela interativa filtrável/ordenável com **download CSV** do recorte selecionado.
+  3. **Previsão (Google TimesFM 3.0):** backtest *zero-shot* em `2025` (12 meses, histórico `1990–2024`) vs *Seasonal Naive* e projeção para os **próximos 12 meses com intervalo `p10–p90`** servida a partir de JSON leve (`forecasts/timesfm_forecast.json`, sem pesar a imagem Docker com PyTorch).
+  4. **Dados & Exportação:** tabela interativa filtrável/ordenável com **download CSV** do recorte selecionado.
 
 ---
 
@@ -44,16 +45,35 @@ flowchart LR
 
 ---
 
+## Previsão de Demanda — Google TimesFM 3.0 (Zero-Shot)
+
+Backtest nos **12 meses completos de `2025`** usando apenas `1990–2024` como contexto (`scripts/run_timesfm_forecast.py`):
+
+| Série | Seasonal Naive (`MAPE`) | **TimesFM 3.0 (`MAPE`)** | Ganho |
+| :--- | ---: | ---: | ---: |
+| **Total Brasil** | 2,65% | **`1,89%`** | `-0,76 pp` |
+| **Óleo Diesel** | 3,67% | **`2,68%`** | `-0,99 pp` |
+| **Gasolina C** | 4,69% | **`4,22%`** | `-0,47 pp` |
+| **Etanol Hidratado** | 2,93% | 3,00% | `+0,07 pp` |
+| **GLP** | 2,60% | **`2,51%`** | `-0,09 pp` |
+| **Querosene de Aviação** | 5,76% | **`2,76%`** | `-3,00 pp` |
+
+---
+
 ## Estrutura do Projeto
 
 ```text
 data_pipeline_automation/
-├── main.py              # Orquestrador (carga inicial + schedule 14 dias + Dash)
+├── main.py                      # Orquestrador (carga inicial + schedule 14 dias + Dash)
 ├── src/
-│   ├── fetcher.py       # Extração HTTP da ANP com escrita atômica
-│   ├── processor.py     # Validação de schema, limpeza e arquivamento
-│   └── reporter.py      # Dashboard Dash + Plotly (3 abas, tema escuro)
-├── Dockerfile           # Imagem Python 3.12-slim com PYTHONUNBUFFERED=1
+│   ├── fetcher.py               # Extração HTTP da ANP com escrita atômica
+│   ├── processor.py             # Validação de schema, limpeza e arquivamento
+│   └── reporter.py              # Dashboard Dash + Plotly (4 abas, tema escuro)
+├── scripts/
+│   └── run_timesfm_forecast.py  # Projeção zero-shot local com Google TimesFM 3.0
+├── forecasts/
+│   └── timesfm_forecast.json    # Backtest 2025 e projeção 12m (p10–p90)
+├── Dockerfile                   # Imagem Python 3.12-slim com PYTHONUNBUFFERED=1
 ├── requirements.txt
 └── README.md
 ```
