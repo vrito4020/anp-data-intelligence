@@ -158,6 +158,17 @@ app.index_string = f"""<!DOCTYPE html>
         .dash-dropdown, .dash-dropdown *, [class*="dash-dropdown"] {{
             color: {TEXT_MAIN};
         }}
+        .dash-dropdown, .dash-dropdown button, .dash-dropdown-trigger, .dash-dropdown-content {{
+            background-color: {BG_CARD_ALT} !important;
+            border-color: {BORDER} !important;
+            color: {TEXT_MAIN} !important;
+        }}
+        .dash-dropdown-option:hover, .dash-dropdown-option[data-highlighted="true"] {{
+            background-color: #253b63 !important;
+        }}
+        input.dash-dropdown-search {{
+            color: {TEXT_MAIN} !important;
+        }}
     </style>
 </head>
 <body>
@@ -169,6 +180,13 @@ app.index_string = f"""<!DOCTYPE html>
     </footer>
 </body>
 </html>"""
+
+
+def _fmt_label(s: str) -> str:
+    txt = str(s).replace("REGIÃO ", "").title()
+    for a, b in [(" De ", " de "), (" Do ", " do "), (" Da ", " da "), (" Dos ", " dos "), (" Das ", " das "), ("Glp", "GLP")]:
+        txt = txt.replace(a, b)
+    return txt
 
 
 def _format_vol(v: float) -> str:
@@ -262,8 +280,8 @@ def _initial_options() -> tuple[list[dict], list[dict], list[dict]]:
     df, _ = get_data()
     if df.empty:
         return [], [], []
-    reg_opts = [{"label": r.replace("REGIÃO ", "").title(), "value": r} for r in sorted(df["GRANDE REGIÃO"].dropna().unique())]
-    prod_opts = [{"label": p.title(), "value": p} for p in sorted(df["PRODUTO"].dropna().unique())]
+    reg_opts = [{"label": _fmt_label(r), "value": r} for r in sorted(df["GRANDE REGIÃO"].dropna().unique())]
+    prod_opts = [{"label": _fmt_label(p), "value": p} for p in sorted(df["PRODUTO"].dropna().unique())]
     ano_opts = [{"label": str(a), "value": int(a)} for a in sorted(df["ANO"].dropna().unique(), reverse=True)]
     return reg_opts, prod_opts, ano_opts
 
@@ -496,8 +514,8 @@ def update_dashboard(regioes, produtos, anos, agrupamento, _n):
         empty = _empty_fig("Aguardando dados do pipeline ANP...")
         return [], [], [], status_info, [], empty, empty, empty, empty, empty, empty, empty, empty, html.Div("Sem dados disponíveis.", style={"color": TEXT_MUTED})
 
-    reg_opts = [{"label": r.replace("REGIÃO ", "").title(), "value": r} for r in sorted(df["GRANDE REGIÃO"].dropna().unique())]
-    prod_opts = [{"label": p.title(), "value": p} for p in sorted(df["PRODUTO"].dropna().unique())]
+    reg_opts = [{"label": _fmt_label(r), "value": r} for r in sorted(df["GRANDE REGIÃO"].dropna().unique())]
+    prod_opts = [{"label": _fmt_label(p), "value": p} for p in sorted(df["PRODUTO"].dropna().unique())]
     ano_opts = [{"label": str(a), "value": int(a)} for a in sorted(df["ANO"].dropna().unique(), reverse=True)]
 
     dff = _filter_df(df, regioes, produtos, anos)
@@ -517,11 +535,11 @@ def update_dashboard(regioes, produtos, anos, agrupamento, _n):
     avg_year = float(full_years.mean()) if not full_years.empty else float(by_year.mean())
 
     top_prod_s = dff.groupby("PRODUTO")["VENDAS"].sum().sort_values(ascending=False)
-    top_prod_name = str(top_prod_s.index[0]).title()
+    top_prod_name = _fmt_label(top_prod_s.index[0])
     top_prod_share = float(top_prod_s.iloc[0] / total_vol * 100) if total_vol > 0 else 0.0
 
     top_uf_s = dff.groupby("UNIDADE DA FEDERAÇÃO")["VENDAS"].sum().sort_values(ascending=False)
-    top_uf_name = str(top_uf_s.index[0]).title()
+    top_uf_name = _fmt_label(top_uf_s.index[0])
     top_uf_share = float(top_uf_s.iloc[0] / total_vol * 100) if total_vol > 0 else 0.0
 
     kpis = [
@@ -567,7 +585,7 @@ def update_dashboard(regioes, produtos, anos, agrupamento, _n):
     # Produto: barras HORIZONTAIS (produtos pequenos ficam visíveis com %)
     vp = dff.groupby("PRODUTO")["VENDAS"].sum().sort_values(ascending=True).reset_index()
     vp["SHARE"] = vp["VENDAS"] / total_vol * 100
-    vp["LABEL"] = vp["PRODUTO"].str.title()
+    vp["LABEL"] = vp["PRODUTO"].map(_fmt_label)
     vp["TXT"] = vp["SHARE"].map(lambda s: f"{s:.1f}%")
     fig2 = px.bar(
         vp, x="VENDAS", y="LABEL", orientation="h", text="TXT",
@@ -579,7 +597,7 @@ def update_dashboard(regioes, produtos, anos, agrupamento, _n):
 
     # Região: donut centralizado com legenda horizontal embaixo
     vr = dff.groupby("GRANDE REGIÃO")["VENDAS"].sum().sort_values(ascending=False).reset_index()
-    vr["LABEL"] = vr["GRANDE REGIÃO"].str.replace("REGIÃO ", "", regex=False).str.title()
+    vr["LABEL"] = vr["GRANDE REGIÃO"].map(_fmt_label)
     fig3 = go.Figure(data=[go.Pie(
         labels=vr["LABEL"], values=vr["VENDAS"], hole=0.56,
         marker=dict(colors=PALETTE[:len(vr)], line=dict(color=BG_CARD, width=2)),
@@ -639,8 +657,12 @@ def update_dashboard(regioes, produtos, anos, agrupamento, _n):
                 mode="lines", stackgroup="one", line=dict(color=EMERALD, width=1.5),
                 hovertemplate="Ano %{x}<br>Etanol Hidratado: %{y:.1f}%<extra></extra>",
             ))
-        _base_fig_layout(fig_otto, "Ciclo Otto: Gasolina C vs Etanol Hidratado (%)", height=360)
-        fig_otto.update_layout(yaxis=dict(range=[0, 100], title="Participação (%)"), legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1))
+        _base_fig_layout(fig_otto, "Ciclo Otto: Gasolina C vs Etanol Hidratado (%)", height=380)
+        fig_otto.update_layout(
+            yaxis=dict(range=[0, 100], title="Participação (%)"),
+            margin=dict(l=52, r=24, t=48, b=68),
+            legend=dict(orientation="h", yanchor="top", y=-0.16, xanchor="center", x=0.5),
+        )
     else:
         fig_otto = _empty_fig("Sem dados de Gasolina C / Etanol para este recorte.", height=360)
 
@@ -654,7 +676,7 @@ def update_dashboard(regioes, produtos, anos, agrupamento, _n):
         fig_hm = go.Figure(data=go.Heatmap(
             z=hm_idx.values,
             x=cols_ord,
-            y=[p.title() for p in hm_idx.index],
+            y=[_fmt_label(p) for p in hm_idx.index],
             colorscale=[[0.0, "#1e3a5f"], [0.5, "#1b2845"], [1.0, "#10b981"]],
             zmid=100,
             text=np.round(hm_idx.values, 0),
@@ -672,11 +694,15 @@ def update_dashboard(regioes, produtos, anos, agrupamento, _n):
     top5_names = top_uf_s.head(5).index.tolist()
     uf_ev = dff[dff["UNIDADE DA FEDERAÇÃO"].isin(top5_names)].groupby(["ANO", "UNIDADE DA FEDERAÇÃO"])["VENDAS"].sum().reset_index()
     if not uf_ev.empty:
-        uf_ev["UF"] = uf_ev["UNIDADE DA FEDERAÇÃO"].str.title()
+        uf_ev["UF"] = uf_ev["UNIDADE DA FEDERAÇÃO"].map(_fmt_label)
         fig_top5 = px.line(uf_ev, x="ANO", y="VENDAS", color="UF", color_discrete_sequence=PALETTE)
         fig_top5.update_traces(line=dict(width=2.2), hovertemplate="%{fullData.name} | %{x}<br>%{y:,.0f} m³<extra></extra>")
-        _base_fig_layout(fig_top5, "Evolução Anual dos Top 5 Estados (m³)", height=360)
-        fig_top5.update_layout(yaxis_title="Volume (m³)", legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, title=""))
+        _base_fig_layout(fig_top5, "Evolução Anual dos Top 5 Estados (m³)", height=380)
+        fig_top5.update_layout(
+            yaxis_title="Volume (m³)",
+            margin=dict(l=52, r=24, t=48, b=76),
+            legend=dict(orientation="h", yanchor="top", y=-0.18, xanchor="center", x=0.5, title=""),
+        )
     else:
         fig_top5 = _empty_fig("Sem dados para Top 5 UFs.", height=360)
 
