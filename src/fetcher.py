@@ -1,37 +1,47 @@
-import requests
 import os
+from datetime import datetime
 
-ANP_URL = 'https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos/arquivos/vdpb/vendas-derivados-petroleo-e-etanol/vendas-combustiveis-m3-1990-2025.csv'
-DOWNLOAD_DESTINATION = 'input_data/anp_data.csv'
+import requests
 
-def download_anp_data():
+ANP_URL = (
+    "https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos/arquivos/"
+    "vdpb/vendas-derivados-petroleo-e-etanol/vendas-combustiveis-m3-1990-2025.csv"
+)
+DOWNLOAD_DESTINATION = "input_data/anp_data.csv"
+
+
+def _log(msg: str) -> None:
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(f"[{ts}] {msg}", flush=True)
+
+
+def download_anp_data() -> str | None:
+    """Baixa o CSV oficial de vendas de combustíveis da ANP com escrita atômica.
+
+    Retorna o caminho local do arquivo baixado ou None em caso de erro de rede.
     """
-    Responsável por estabelecer a conexão HTTP com a base de dados abertos da ANP 
-    e realizar a extração do arquivo bruto em formato CSV (Data Ingestion).
-    O artefato resultante é alocado na camada de staging 'input_data'.
-    
-    Retorna o caminho absoluto do arquivo extraído ou None em caso de falhas de rede.
-    """
-    print(f"[INFO] Estabelecendo conexão para ingestão do dataset oficial da ANP: {ANP_URL}")
-    
-    # Validação e criação da camada de staging caso seja inexistente
-    if not os.path.exists('input_data'):
-        os.makedirs('input_data')
-        
+    _log(f"[INFO] Conectando à fonte oficial da ANP: {ANP_URL}")
+    os.makedirs("input_data", exist_ok=True)
+    tmp_path = f"{DOWNLOAD_DESTINATION}.tmp"
+
     try:
-        # Request HTTP: Aplica um timeout defensivo de 30s para não travar a esteira em caso de instabilidade na fonte
-        response = requests.get(ANP_URL, timeout=30)
-        
-        # Validação de Status Code: Lança exceção automaticamente em caso de código de resposta da série 4xx/5xx
+        response = requests.get(ANP_URL, timeout=45)
         response.raise_for_status()
-        
-        # Persistência Local: Grava a stream de bytes da requisição diretamente no diretório estipulado
-        with open(DOWNLOAD_DESTINATION, 'wb') as f:
+
+        if len(response.content) < 10_000:
+            _log(f"[AVISO] Download suspeitamente pequeno ({len(response.content)} bytes). Abortando substituição.")
+            return None
+
+        with open(tmp_path, "wb") as f:
             f.write(response.content)
-            
-        print(f"[SUCESSO] Ingestão HTTP concluída. Arquivo alocado na área de staging: {DOWNLOAD_DESTINATION}")
+        os.replace(tmp_path, DOWNLOAD_DESTINATION)
+
+        size_mb = len(response.content) / (1024 * 1024)
+        _log(f"[SUCESSO] Ingestão concluída ({size_mb:.2f} MB) -> {DOWNLOAD_DESTINATION}")
         return DOWNLOAD_DESTINATION
-        
+
     except Exception as e:
-        print(f"[ERRO DE REDE] Interrupção não esperada no processo de Extração. A API da ANP pode estar instável. Detalhe técnico: {str(e)}")
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        _log(f"[ERRO DE REDE] Falha na extração da ANP: {e}")
         return None

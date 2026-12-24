@@ -1,67 +1,66 @@
-import time
 import threading
+import time
+from datetime import datetime, timedelta
+
 import schedule
+
 from src.fetcher import download_anp_data
 from src.processor import process_file
 from src.reporter import run_dashboard
 
-def job_update_data():
-    """
-    Orquestra a rotina quinzenal de atualização dos dados abertos da ANP.
-    O fluxo de extração e transformação é disparado sequencialmente.
-    """
-    print("[INFO] Iniciando ciclo de ingestão automatizada de dados da ANP...")
+UPDATE_INTERVAL_DAYS = 14
+
+
+def _log(msg: str) -> None:
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(f"[{ts}] {msg}", flush=True)
+
+
+def job_update_data() -> None:
+    """Orquestra o ciclo quinzenal de extração e transformação dos dados abertos da ANP."""
+    _log("[INFO] Iniciando ciclo de ingestão automatizada de dados da ANP...")
     file_path = download_anp_data()
     if file_path:
         process_file(file_path)
+    next_run = (datetime.now() + timedelta(days=UPDATE_INTERVAL_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    _log(f"[INFO] Próximo ciclo agendado para: {next_run}")
 
-def run_schedule():
-    """
-    Processo contínuo em background (daemon) dedicado a monitorar 
-    o relógio interno e disparar as rotinas agendadas (schedule) no momento correto.
-    """
+
+def run_schedule() -> None:
+    """Monitora o agendador em background (thread daemon)."""
     while True:
         schedule.run_pending()
-        time.sleep(1)
+        time.sleep(30)
 
-def main():
-    """
-    Ponto de entrada (Entrypoint) principal do Pipeline de Dados.
-    Responsável por orquestrar threads concorrentes para garantir 
-    o processamento contínuo em background juntamente com o consumo visual (Dashboard).
-    """
-    print("\n" + "="*60)
-    print(" STARTING DATA PIPELINE - DADOS ABERTOS ANP")
-    print("="*60 + "\n")
-    
-    print("[INFO] Inicializando a arquitetura do sistema...")
-    
-    # Orquestração: Agendar o processo de ETL para execução cíclica (a cada 14 dias)
-    schedule.every(14).days.do(job_update_data)
-    
-    # Bootstrapping: Forçar o primeiro ciclo da carga completa imediatamente ao subir o sistema
+
+def main() -> None:
+    """Entrypoint do pipeline: carga inicial, agendamento quinzenal e dashboard Dash."""
+    print("\n" + "=" * 64, flush=True)
+    print("  DATA PIPELINE AUTOMATION — DADOS ABERTOS ANP (1990–2026)", flush=True)
+    print("=" * 64 + "\n", flush=True)
+
+    # Carga inicial síncrona para garantir que o dashboard suba já populado
     job_update_data()
-    
-    # Concorrência: Inicia o gerenciador de agendamentos numa thread dedicada e não-bloqueante
+
+    # Agendamento contínuo a cada 14 dias
+    schedule.every(UPDATE_INTERVAL_DAYS).days.do(job_update_data)
     scheduler_thread = threading.Thread(target=run_schedule, daemon=True)
     scheduler_thread.start()
-    
-    # Apresentação Visual: Levanta o serviço web (Dashboard Dash) em uma thread separada
+
+    # Dashboard Dash + Plotly
     dash_thread = threading.Thread(target=run_dashboard, daemon=True)
     dash_thread.start()
-    
-    print("\n[SUCESSO] Pipeline ativado! Sistema consumindo dados abertos da ANP.")
-    print("[INFO] Configurado mecanismo de auto-atualização num ciclo de 14 dias.")
-    print("[INFO] Pressione CTRL+C a qualquer momento para interromper a execução gracefully.\n")
-    
+
+    _log(f"[SUCESSO] Pipeline ativo com auto-atualização a cada {UPDATE_INTERVAL_DAYS} dias.")
+
     try:
-        # Loop principal (Main Thread): Responsável unicamente por manter a aplicação no ar
         while True:
             time.sleep(1)
     except KeyboardInterrupt:
-        print("\n[AVISO] Sinal de interrupção (CTRL+C) interceptado. Iniciando desligamento seguro (graceful shutdown)...")
-        
-    print("[SUCESSO] Todos os serviços encerrados. Fim do ciclo de vida da aplicação.")
+        _log("[AVISO] Encerramento solicitado (CTRL+C). Finalizando serviços...")
+
+    _log("[SUCESSO] Aplicação encerrada.")
+
 
 if __name__ == "__main__":
     main()

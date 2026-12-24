@@ -1,68 +1,67 @@
-import pandas as pd
 import os
 import shutil
+from datetime import datetime
 
-PROCESSED_FILE = 'processed_data/anp_vendas_master.csv'
-ARCHIVE_DIR = 'input_data/archive'
+import pandas as pd
 
-def process_file(file_path):
-    """
-    Realiza o processamento e a padronização dos dados de vendas da ANP.
-    O fluxo inclui leitura do arquivo, validação estrutural, limpeza dos tipos
-    e consolidação na base de dados mestre.
-    """
-    print(f"[INFO] Iniciando o processamento do arquivo: {file_path}")
-    
-    # Cria o diretório de arquivamento caso não exista
-    if not os.path.exists(ARCHIVE_DIR):
-        os.makedirs(ARCHIVE_DIR)
-        
+PROCESSED_FILE = "processed_data/anp_vendas_master.csv"
+ARCHIVE_DIR = "input_data/archive"
+EXPECTED_COLS = ["ANO", "MÊS", "GRANDE REGIÃO", "UNIDADE DA FEDERAÇÃO", "PRODUTO", "VENDAS"]
+
+
+def _log(msg: str) -> None:
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(f"[{ts}] {msg}", flush=True)
+
+
+def process_file(file_path: str) -> bool:
+    """Valida, limpa e consolida os dados da ANP na base mestre com escrita atômica."""
+    _log(f"[INFO] Processando arquivo: {file_path}")
+    os.makedirs(ARCHIVE_DIR, exist_ok=True)
+    os.makedirs("processed_data", exist_ok=True)
+    tmp_out = f"{PROCESSED_FILE}.tmp"
+
     try:
-        # Extração: Carrega os dados brutos considerando os padrões brasileiros 
-        # (separador de coluna ';' e delimitador decimal ','). 
-        # A codificação utf-8-sig garante a remoção do Byte Order Mark (BOM).
-        df = pd.read_csv(file_path, sep=';', decimal=',', encoding='utf-8-sig')
-            
+        df = pd.read_csv(file_path, sep=";", decimal=",", encoding="utf-8-sig")
         if df.empty:
-            print("[AVISO] Operação cancelada: O arquivo analisado está vazio.")
-            return
+            _log("[AVISO] Arquivo recebido está vazio. Base atual preservada.")
+            return False
 
-        # Validação Estrutural: Verifica a integridade do schema de dados 
-        # garantindo que todas as colunas essenciais estejam presentes.
-        expected_cols = ['ANO', 'MÊS', 'GRANDE REGIÃO', 'UNIDADE DA FEDERAÇÃO', 'PRODUTO', 'VENDAS']
-        missing_cols = [col for col in expected_cols if col not in df.columns]
-        
+        df.columns = [c.strip().upper() for c in df.columns]
+        missing_cols = [col for col in EXPECTED_COLS if col not in df.columns]
         if missing_cols:
-            print(f"[ERRO] Falha estrutural. Colunas ausentes: {missing_cols}. Colunas detectadas: {df.columns.tolist()}")
-            return
-                
-        # Transformação: Assegura a consistência dos tipos de dados numéricos. 
-        # Valores inválidos na métrica de vendas são normalizados preenchendo as falhas com zero.
-        df['VENDAS'] = pd.to_numeric(df['VENDAS'], errors='coerce').fillna(0)
-        
-        if df.empty:
-            print("[AVISO] Operação cancelada: Não restaram registros válidos após o processo de limpeza.")
-            return
+            _log(f"[ERRO] Schema inválido. Colunas ausentes: {missing_cols}")
+            return False
 
-        # Consolidação: Garante a existência do repositório destino e armazena os dados processados.
-        # Adota-se a estratégia de substituição completa (Full Load) para garantir a sincronia 
-        # com os arquivos massivos da ANP, prevenindo duplicidade nos históricos consolidados.
-        if not os.path.exists('processed_data'):
-            os.makedirs('processed_data')
-            
-        df.to_csv(PROCESSED_FILE, index=False)
-        print(f"[SUCESSO] Processamento concluído: {len(df)} registros processados e integrados à base mestre.")
-        
-        # Backup e Governança: Move o arquivo fonte para um diretório histórico seguro (cold storage),
-        # garantindo a rastreabilidade e limpando a área de staging.
-        filename = os.path.basename(file_path)
-        dest_path = os.path.join(ARCHIVE_DIR, filename)
-        
+        df = df[EXPECTED_COLS].copy()
+        df["ANO"] = pd.to_numeric(df["ANO"], errors="coerce")
+        df["VENDAS"] = pd.to_numeric(df["VENDAS"], errors="coerce").fillna(0.0)
+        df["MÊS"] = df["MÊS"].astype(str).str.strip().str.upper()
+        df["GRANDE REGIÃO"] = df["GRANDE REGIÃO"].astype(str).str.strip().str.upper()
+        df["UNIDADE DA FEDERAÇÃO"] = df["UNIDADE DA FEDERAÇÃO"].astype(str).str.strip().str.upper()
+        df["PRODUTO"] = df["PRODUTO"].astype(str).str.strip().str.upper()
+        df = df.dropna(subset=["ANO"]).copy()
+        df["ANO"] = df["ANO"].astype(int)
+
+        if df.empty:
+            _log("[AVISO] Nenhum registro válido após limpeza. Base atual preservada.")
+            return False
+
+        # Escrita atômica para nunca deixar o dashboard lendo arquivo parcial
+        df.to_csv(tmp_out, index=False)
+        os.replace(tmp_out, PROCESSED_FILE)
+        _log(f"[SUCESSO] {len(df):,} registros consolidados ({df['ANO'].min()}–{df['ANO'].max()}) -> {PROCESSED_FILE}")
+
+        # Arquivamento do lote bruto (rastreabilidade)
+        dest_path = os.path.join(ARCHIVE_DIR, os.path.basename(file_path))
         if os.path.exists(dest_path):
             os.remove(dest_path)
-            
         shutil.move(file_path, dest_path)
-        print(f"[INFO] Governança de arquivos: O lote original foi arquivado com sucesso em {dest_path}")
-        
+        _log(f"[INFO] Lote bruto arquivado em {dest_path}")
+        return True
+
     except Exception as e:
-        print(f"[ERRO CRÍTICO] Ocorreu uma exceção não tratada ao processar o arquivo {file_path}. Detalhes técnicos: {str(e)}")
+        if os.path.exists(tmp_out):
+            os.remove(tmp_out)
+        _log(f"[ERRO CRÍTICO] Falha ao processar {file_path}: {e}")
+        return False
