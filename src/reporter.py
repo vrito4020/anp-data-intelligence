@@ -146,6 +146,18 @@ app.index_string = f"""<!DOCTYPE html>
             font-weight: 700;
             font-size: 13px;
         }}
+        #agrupamento-radio, #agrupamento-radio label, #agrupamento-radio span {{
+            color: #f8fafc !important;
+            font-weight: 600 !important;
+            font-size: 13px !important;
+        }}
+        #agrupamento-radio input[type="radio"] {{
+            accent-color: {CYAN};
+            margin-right: 5px;
+        }}
+        .dash-dropdown, .dash-dropdown *, [class*="dash-dropdown"] {{
+            color: {TEXT_MAIN};
+        }}
     </style>
 </head>
 <body>
@@ -319,13 +331,13 @@ app.layout = html.Div(
                             dcc.RadioItems(
                                 id="agrupamento-radio",
                                 options=[
-                                    {"label": " Anual", "value": "ANO"},
-                                    {"label": " Mensal", "value": "MES"},
+                                    {"label": html.Span("Anual", style={"color": "#f8fafc", "fontWeight": "600"}), "value": "ANO"},
+                                    {"label": html.Span("Mensal", style={"color": "#f8fafc", "fontWeight": "600"}), "value": "MES"},
                                 ],
                                 value="ANO",
                                 inline=True,
-                                style={"color": TEXT_MAIN, "fontSize": "13px", "paddingBottom": "7px"},
-                                labelStyle={"marginRight": "16px", "cursor": "pointer"},
+                                style={"color": "#f8fafc", "fontSize": "13px", "paddingBottom": "7px"},
+                                labelStyle={"marginRight": "18px", "cursor": "pointer", "color": "#f8fafc", "display": "inline-flex", "alignItems": "center"},
                             ),
                         ]),
                         html.Div(
